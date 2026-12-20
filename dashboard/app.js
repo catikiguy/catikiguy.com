@@ -291,7 +291,7 @@ function renderSponsors() {
 
 // ---------- moderatie ----------
 const ACTIONS = [["giveaway", "Giveaways"], ["ticket", "Ticket setup"], ["sponsor", "Sponsors"], ["spawner", "Spawner prices"],
-  ["application", "Applications"], ["lock", "Lock & unlock"], ["ban", "Ban & unban"], ["mute", "Mute & unmute"], ["bypass", "Talk during lock"]];
+  ["application", "Applications"], ["staff", "Promote & demote"], ["lock", "Lock & unlock"], ["ban", "Ban & unban"], ["mute", "Mute & unmute"], ["bypass", "Talk during lock"]];
 function renderModeration() {
   const s = state.data.settings;
   const mr = structuredClone(state.data.modRoles);
