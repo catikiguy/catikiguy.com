@@ -5,11 +5,22 @@ const API = SUPABASE_URL + "/functions/v1/dashboard-api";
 const sb = supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY);
 
 const app = document.getElementById("app");
+// /dashboard/admin/ is de admin-pagina; /dashboard/ is het normale dashboard
+const IS_ADMIN_PAGE = /\/dashboard\/admin\/?$/.test(location.pathname);
+const DASH_URL = location.pathname.replace(/admin\/?$/, "");
 const state = { overview: null, guild: null, data: null, tab: "applications", editing: null };
 
 // ---------- hulpjes ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = (sel, root = document) => root.querySelector(sel);
+function showModal(msg) {
+  const m = document.createElement("div");
+  m.className = "modal-bg";
+  m.innerHTML = `<div class="modal"><p>${esc(msg)}</p><button class="btn primary">OK</button></div>`;
+  document.body.appendChild(m);
+  $("button", m).onclick = () => m.remove();
+  $("button", m).focus();
+}
 function toast(msg) {
   const t = document.createElement("div");
   t.className = "toast";
@@ -77,7 +88,15 @@ window.addEventListener("hashchange", route);
 function route() {
   if (!state.overview) return;
   const h = location.hash.slice(1);
-  if (h === "admin" && state.overview.isAdmin) return renderAdmin();
+  if (IS_ADMIN_PAGE) {
+    if (state.overview.isAdmin) return renderAdmin();
+    // Geen eigenaar: terug naar het normale dashboard met een melding
+    try { sessionStorage.setItem("adminDenied", "1"); } catch { /* geen opslag */ }
+    return location.replace(DASH_URL);
+  }
+  try {
+    if (sessionStorage.getItem("adminDenied")) { sessionStorage.removeItem("adminDenied"); showModal("Only the owner can access this."); }
+  } catch { /* geen opslag */ }
   if (h.startsWith("g/")) return openGuild(h.slice(2));
   renderGuilds();
 }
@@ -86,8 +105,7 @@ function route() {
 function renderGuilds() {
   const o = state.overview;
   app.innerHTML = `
-    <div class="row" style="margin-top:24px"><h2 style="margin:0">Your servers</h2><span class="spacer"></span>
-      ${o.isAdmin ? `<a class="btn" href="#admin">🛠️ Admin</a>` : ""}</div>
+    <div class="row" style="margin-top:24px"><h2 style="margin:0">Your servers</h2></div>
     <p class="muted">Servers where you have Manage Server and the bot is in.</p>
     <div class="list">${o.guilds.length ? o.guilds.map((g) => `
       <a class="item" href="#g/${esc(g.guild_id)}" style="color:inherit;text-decoration:none">
@@ -509,7 +527,7 @@ function renderSettings() {
 
 // ---------- admin ----------
 async function renderAdmin() {
-  app.innerHTML = `<div class="row" style="margin-top:24px"><a class="btn small" href="#">←</a><h2 style="margin:0">🛠️ Admin</h2></div><div id="adm"><p class="muted">Loading…</p></div>`;
+  app.innerHTML = `<div class="row" style="margin-top:24px"><a class="btn small" href="${esc(DASH_URL)}">← Dashboard</a><h2 style="margin:0">🛠️ Admin</h2></div><div id="adm"><p class="muted">Loading…</p></div>`;
   try {
     const a = await call("admin");
     const inBot = a.guilds.filter((g) => !g.left_at);
@@ -524,16 +542,30 @@ async function renderAdmin() {
       <h3>Servers</h3>
       <div class="card" style="overflow:auto"><table><tr><th></th><th>Name</th><th>Members</th><th>Added</th><th>Status</th></tr>
         ${a.guilds.map((g) => `<tr><td><div class="av" style="width:28px;height:28px">${guildIcon(g)}</div></td>
-          <td><a href="#g/${esc(g.guild_id)}">${esc(g.name)}</a><div class="muted" style="font-size:12px">${esc(g.guild_id)}</div></td>
+          <td><a href="${esc(DASH_URL)}#g/${esc(g.guild_id)}">${esc(g.name)}</a><div class="muted" style="font-size:12px">${esc(g.guild_id)}</div></td>
           <td>${esc(g.member_count ?? "—")}</td><td>${fmtDate(g.joined_at)}</td>
           <td>${g.left_at ? `<span class="pill bad">left ${fmtDate(g.left_at)}</span>` : `<span class="pill ok">in server</span>`}</td></tr>`).join("")}
       </table></div>
-      <h3 style="margin-top:22px">Website logins</h3>
-      <div class="card" style="overflow:auto"><table><tr><th></th><th>User</th><th>First login</th><th>Last login</th><th>Logins</th></tr>
-        ${a.users.map((u) => `<tr><td><div class="av" style="width:28px;height:28px">${userAvatar(u)}</div></td>
+      <div class="row" style="margin-top:22px"><h3 style="margin:0">Website logins</h3><span class="spacer"></span>
+        <input type="search" id="usearch" placeholder="Search name or ID…" style="width:240px"></div>
+      <p class="muted" id="ucount"></p>
+      <div class="card" style="overflow:auto"><table id="utable"><tr><th></th><th>User</th><th>First login</th><th>Last login</th><th>Logins</th></tr>
+        ${a.users.map((u) => `<tr data-q="${esc([u.username, u.global_name, u.discord_id].join(" ").toLowerCase())}"><td><div class="av" style="width:28px;height:28px">${userAvatar(u)}</div></td>
           <td>${esc(u.global_name || u.username)}<div class="muted" style="font-size:12px">@${esc(u.username)} · ${esc(u.discord_id)}</div></td>
           <td>${fmtDate(u.first_login)}</td><td>${fmtDate(u.last_login)}</td><td>${esc(u.logins)}</td></tr>`).join("")}
       </table></div>`;
+    const filter = () => {
+      const q = $("#usearch").value.trim().toLowerCase();
+      let shown = 0;
+      $("#utable").querySelectorAll("tr[data-q]").forEach((tr) => {
+        const hit = !q || tr.dataset.q.includes(q);
+        tr.hidden = !hit;
+        if (hit) shown++;
+      });
+      $("#ucount").textContent = q ? `${shown} of ${a.users.length} people` : `${a.users.length} people`;
+    };
+    $("#usearch").oninput = filter;
+    filter();
   } catch (e) { $("#adm").innerHTML = `<p>${esc(e.message)}</p>`; }
 }
 

@@ -53,3 +53,6 @@ th{color:var(--muted);font-weight:600}
 .answers dd{margin:2px 0 0;color:var(--muted);white-space:pre-wrap}
 .center{min-height:60vh;display:grid;place-items:center;text-align:center}
 @media(max-width:640px){.hero h1{font-size:32px}.q{grid-template-columns:1fr}}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:30}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 26px;text-align:center;max-width:340px}
+.modal p{margin:0 0 16px}
