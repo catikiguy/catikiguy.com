@@ -122,7 +122,8 @@ function renderGuild() {
     <div class="row" style="margin-top:24px"><a class="btn small" href="#">←</a>
       <div class="av">${guildIcon({ ...g, guild_id: state.guild })}</div><h2 style="margin:0">${esc(g.name)}</h2></div>
     <div class="tabs">
-      ${[["applications", "📝 Applications"], ["submissions", "📨 Answers"], ["settings", "⚙️ Settings"]].map(([k, l]) =>
+      ${[["applications", "📝 Applications"], ["submissions", "📨 Answers"], ["giveaways", "🎉 Giveaways"], ["tickets", "🎫 Tickets"],
+        ["spawners", "🏷️ Spawners"], ["sponsors", "💰 Sponsors"], ["moderation", "🛡️ Moderation"], ["settings", "⚙️ Settings"]].map(([k, l]) =>
         `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tab"></div>`;
@@ -130,6 +131,191 @@ function renderGuild() {
   if (state.tab === "applications") (state.editing ? renderEditor() : renderApps());
   if (state.tab === "submissions") renderSubmissions();
   if (state.tab === "settings") renderSettings();
+  if (state.tab === "giveaways") renderGiveaways();
+  if (state.tab === "tickets") renderTickets();
+  if (state.tab === "spawners") renderSpawners();
+  if (state.tab === "sponsors") renderSponsors();
+  if (state.tab === "moderation") renderModeration();
+}
+
+const who = (id) => esc(state.data.names?.[id] ?? id);
+const chName = (id) => id ? "#" + esc(state.data.channels.find((c) => c.id === id)?.name ?? "?") : "—";
+const fmtAmount = (n) => {
+  n = Number(n);
+  for (const [v, s] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= v) return `${Math.round((n / v) * 100) / 100}${s}`;
+  return String(n);
+};
+async function saveAndReload(btn, action, body, msg = "Saved ✅") {
+  btn.disabled = true;
+  try {
+    await call(action, { guild: state.guild, ...body });
+    state.data = await call("guild", { guild: state.guild });
+    toast(msg);
+    renderGuild();
+  } catch (e) { toast(e.message); btn.disabled = false; }
+}
+
+// ---------- giveaways (overzicht) ----------
+const MODE = { normal: "Normal", sos: "Split or Steal", rps: "Rock Paper Scissors", gtn: "Guess the number" };
+const REPEAT = { geen: "", dagelijks: "daily", wekelijks: "weekly" };
+function renderGiveaways() {
+  const { active, ended } = state.data.giveaways;
+  const rows = (list, done) => list.map((g) => `<tr>
+    <td>#${esc(g.number)}</td><td><b>${esc(g.prize)}</b></td><td>${esc(MODE[g.mode] ?? g.mode)}${REPEAT[g.repeat] ? ` · 🔁 ${REPEAT[g.repeat]}` : ""}</td>
+    <td>${chName(g.channel_id)}</td>
+    <td>${done ? (g.winners?.length ? g.winners.map(who).join(", ") : "—")
+      : g.status === "gepland" ? `starts ${fmtDate(g.starts_at)}` : `ends ${fmtDate(g.ends_at)}`}</td></tr>`).join("");
+  $("#tab").innerHTML = `
+    <p class="muted">Start, end and reroll giveaways in Discord with <code>/gw</code>.</p>
+    <h3>Running and scheduled</h3>
+    <div class="card" style="overflow:auto">${active.length ? `<table><tr><th>#</th><th>Prize</th><th>Mode</th><th>Channel</th><th>When</th></tr>${rows(active)}</table>` : "<p>No giveaways running.</p>"}</div>
+    <h3 style="margin-top:20px">Recently ended</h3>
+    <div class="card" style="overflow:auto">${ended.length ? `<table><tr><th>#</th><th>Prize</th><th>Mode</th><th>Channel</th><th>Winners</th></tr>${rows(ended, true)}</table>` : "<p>None yet.</p>"}</div>`;
+}
+
+// ---------- tickets ----------
+function renderTickets() {
+  const t = structuredClone(state.data.tickets);
+  const catOpts = `<option value="">— none (top of the server) —</option>` + state.data.categories.map((c) =>
+    `<option value="${esc(c.id)}" ${c.id === t.ticket_category_id ? "selected" : ""}>📁 ${esc(c.name)}</option>`).join("");
+  $("#tab").innerHTML = `
+    <div class="card">
+      <h3>Settings</h3>
+      <label class="f">Category for new tickets</label><select id="tcat">${catOpts}</select>
+      <label class="f">Log channel</label><select id="tlog">${chOpts(t.log_channel_id, "— off —")}</select>
+      <label class="f">Staff roles (see all tickets)</label><div id="tstaff"></div>
+      <div class="row"><select id="tsr" style="width:auto">${roleOpts("", "— role —", false)}</select><button class="btn small" id="tsa">+ Add</button></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Ticket types <span class="muted" style="font-weight:400">(one button each on the panel)</span></h3>
+      <div id="ttypes"></div>
+      <button class="btn small" id="tta">+ Add type</button>
+      <p class="muted">No types = one general "Create ticket" button. Post the panel in Discord with <code>/ticket setup</code>; it updates itself.</p>
+    </div>
+    <button class="btn primary" id="tsave" style="margin-top:14px">Save tickets</button>`;
+  const draw = () => {
+    $("#tstaff").innerHTML = t.staff_role_ids.length ? t.staff_role_ids.map((r, n) =>
+      `<div class="row" style="margin:4px 0">@${esc(roleName(r))} <button class="btn small danger" data-s="${n}">✕</button></div>`).join("") : `<p class="muted">None (only admins).</p>`;
+    $("#ttypes").innerHTML = t.types.map((x, n) => `
+      <div class="q" style="grid-template-columns:70px 1fr 2fr auto" data-n="${n}">
+        <input type="text" class="te" maxlength="60" value="${esc(x.emoji)}" placeholder="emoji">
+        <input type="text" class="tn" maxlength="40" value="${esc(x.name)}" placeholder="Name, e.g. Support">
+        <input type="text" class="td" maxlength="200" value="${esc(x.description)}" placeholder="Shown at the top of the ticket">
+        <button class="btn small danger rm">✕</button>
+      </div>`).join("") || `<p class="muted">No types.</p>`;
+    $("#tab").querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { t.staff_role_ids.splice(Number(b.dataset.s), 1); draw(); });
+    $("#ttypes").querySelectorAll(".q").forEach((row) => {
+      const x = t.types[Number(row.dataset.n)];
+      $(".te", row).oninput = (e) => x.emoji = e.target.value;
+      $(".tn", row).oninput = (e) => x.name = e.target.value;
+      $(".td", row).oninput = (e) => x.description = e.target.value;
+      $(".rm", row).onclick = () => { t.types.splice(Number(row.dataset.n), 1); draw(); };
+    });
+  };
+  draw();
+  $("#tsa").onclick = () => { const r = $("#tsr").value; if (r && !t.staff_role_ids.includes(r)) t.staff_role_ids.push(r); draw(); };
+  $("#tta").onclick = () => { if (t.types.length >= 25) return toast("Max 25 types."); t.types.push({ name: "", emoji: "", description: "" }); draw(); };
+  $("#tsave").onclick = (ev) => {
+    if (t.types.some((x) => !String(x.name).trim())) return toast("Every type needs a name.");
+    saveAndReload(ev.target, "saveTickets", { tickets: { ...t, log_channel_id: $("#tlog").value || null, ticket_category_id: $("#tcat").value || null } });
+  };
+}
+
+// ---------- spawner prices ----------
+function renderSpawners() {
+  const list = state.data.spawners.map((x) => ({ ...x, buy: x.buy ? fmtAmount(x.buy) : "", sell: x.sell ? fmtAmount(x.sell) : "" }));
+  $("#tab").innerHTML = `
+    <div class="card">
+      <div class="row"><label class="f" style="margin:0">Icon before "Spawner prices"</label>
+        <input type="text" id="spe" maxlength="80" value="${esc(state.data.spawnerEmoji ?? "")}" placeholder="🏷️" style="width:120px"></div>
+      <p class="muted">Prices like <code>5m</code>, <code>500k</code> or <code>1.5b</code>. Leave buy or sell empty if you only do one.</p>
+      <div class="q" style="grid-template-columns:70px 2fr 1fr 1fr auto;background:none;border:0;padding:0 8px">
+        <b class="muted">Emoji</b><b class="muted">Spawner</b><b class="muted">Buy</b><b class="muted">Sell</b><span></span></div>
+      <div id="sps"></div>
+      <button class="btn small" id="spa">+ Add spawner</button>
+    </div>
+    <p class="muted">Post the list in Discord with <code>/spawner prices post</code>; it updates itself when you save here.</p>
+    <button class="btn primary" id="spsave">Save prices</button>`;
+  const draw = () => {
+    $("#sps").innerHTML = list.map((x, n) => `
+      <div class="q" style="grid-template-columns:70px 2fr 1fr 1fr auto" data-n="${n}">
+        <input type="text" class="se" maxlength="60" value="${esc(x.emoji)}" placeholder="💀">
+        <input type="text" class="sn" maxlength="60" value="${esc(x.name)}" placeholder="Skeleton">
+        <input type="text" class="sb" maxlength="20" value="${esc(x.buy)}" placeholder="5m">
+        <input type="text" class="ss" maxlength="20" value="${esc(x.sell)}" placeholder="4m">
+        <button class="btn small danger rm">✕</button>
+      </div>`).join("") || `<p class="muted">No spawners yet.</p>`;
+    $("#sps").querySelectorAll(".q").forEach((row) => {
+      const x = list[Number(row.dataset.n)];
+      $(".se", row).oninput = (e) => x.emoji = e.target.value;
+      $(".sn", row).oninput = (e) => x.name = e.target.value;
+      $(".sb", row).oninput = (e) => x.buy = e.target.value;
+      $(".ss", row).oninput = (e) => x.sell = e.target.value;
+      $(".rm", row).onclick = () => { list.splice(Number(row.dataset.n), 1); draw(); };
+    });
+  };
+  draw();
+  $("#spa").onclick = () => { if (list.length >= 40) return toast("Max 40 spawners."); list.push({ name: "", buy: "", sell: "", emoji: "" }); draw(); };
+  $("#spsave").onclick = (ev) => saveAndReload(ev.target, "saveSpawners", { spawners: list, spawnerEmoji: $("#spe").value });
+}
+
+// ---------- sponsors (overzicht) ----------
+function renderSponsors() {
+  const list = state.data.sponsors;
+  const total = list.reduce((t, r) => t + Number(r.value), 0);
+  const medal = ["🥇", "🥈", "🥉"];
+  $("#tab").innerHTML = `
+    <p class="muted">Add or change amounts in Discord with <code>/sponsor add</code>, <code>remove</code> or <code>set</code>. The bot gives the roles.</p>
+    <div class="card" style="overflow:auto">${list.length ? `<table><tr><th></th><th>Sponsor</th><th>Total</th><th>Giveaways</th></tr>
+      ${list.map((r, n) => `<tr><td>${medal[n] ?? n + 1}</td><td>${who(r.user_id)}</td><td><b>${fmtAmount(r.value)}</b></td><td>${esc(r.count)}</td></tr>`).join("")}
+      </table><p class="muted">Total of the top ${list.length}: <b>${fmtAmount(total)}</b></p>` : "<p>No sponsors yet.</p>"}</div>`;
+}
+
+// ---------- moderatie ----------
+const ACTIONS = [["giveaway", "Giveaways"], ["ticket", "Ticket setup"], ["sponsor", "Sponsors"], ["spawner", "Spawner prices"],
+  ["application", "Applications"], ["lock", "Lock & unlock"], ["ban", "Ban & unban"], ["mute", "Mute & unmute"], ["bypass", "Talk during lock"]];
+function renderModeration() {
+  const s = state.data.settings;
+  const mr = structuredClone(state.data.modRoles);
+  $("#tab").innerHTML = `
+    <div class="card">
+      <h3>🧹 Soft ban channel</h3>
+      <p class="muted">Anyone who posts here is banned and unbanned at once; their messages of the last 7 days are deleted. Admins, mods and staff are skipped.</p>
+      <label class="f">Trap channel</label><select id="sbc">${chOpts(s.softban_channel_id, "— off —")}</select>
+      <label class="f">Log channel (empty = ticket log)</label><select id="sbl">${chOpts(s.softban_log_channel_id, "— ticket log —")}</select>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Mod roles</h3>
+      <p class="muted">Roles that may use a command without the Discord permission. Admins and Manage Server can always.</p>
+      <div id="mrs"></div>
+      <div class="row"><select id="mra" style="width:auto">${ACTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        <select id="mrr" style="width:auto">${roleOpts("", "— role —", false)}</select><button class="btn small" id="mradd">+ Add</button></div>
+    </div>
+    <button class="btn primary" id="msave" style="margin-top:14px">Save moderation</button>`;
+  const draw = () => {
+    $("#mrs").innerHTML = ACTIONS.map(([v, l]) => {
+      const rs = mr.filter((x) => x.action === v);
+      return `<div class="row" style="margin:6px 0"><b style="min-width:150px">${l}</b>${rs.length ? rs.map((x) =>
+        `<span class="pill">@${esc(roleName(x.role_id))} <a href="#" data-rm="${v}:${esc(x.role_id)}">✕</a></span>`).join(" ") : `<span class="muted">—</span>`}</div>`;
+    }).join("");
+    $("#mrs").querySelectorAll("[data-rm]").forEach((a) => a.onclick = (e) => {
+      e.preventDefault();
+      const [act, role] = a.dataset.rm.split(":");
+      const i = mr.findIndex((x) => x.action === act && x.role_id === role);
+      if (i >= 0) mr.splice(i, 1);
+      draw();
+    });
+  };
+  draw();
+  $("#mradd").onclick = () => {
+    const action = $("#mra").value, role_id = $("#mrr").value;
+    if (!role_id) return toast("Choose a role.");
+    if (!mr.some((x) => x.action === action && x.role_id === role_id)) mr.push({ action, role_id });
+    draw();
+  };
+  $("#msave").onclick = (ev) => saveAndReload(ev.target, "saveModeration", {
+    moderation: { softban_channel_id: $("#sbc").value || null, softban_log_channel_id: $("#sbl").value || null, modRoles: mr },
+  }, "Saved ✅ (the bot picks it up within a minute)");
 }
 
 // ---------- sollicitaties ----------
@@ -242,7 +428,7 @@ async function renderSubmissions(status = "") {
     const pill = { pending: "wait", accepted: "ok", denied: "bad" };
     $("#subs").innerHTML = submissions.length ? submissions.map((s) => `
       <details class="card" style="margin:8px 0">
-        <summary style="cursor:pointer"><b>${esc(s.application_name)}</b> · user ${esc(s.user_id)}
+        <summary style="cursor:pointer"><b>${esc(s.application_name)}</b> · ${who(s.user_id)}
           <span class="pill ${pill[s.status]}">${esc(s.status)}</span> <span class="muted">${fmtDate(s.created_at)}</span></summary>
         <dl class="answers">${(s.answers || []).map((x) => `<dt>${esc(x.q)}</dt><dd>${esc(x.a || "(no answer)")}</dd>`).join("")}</dl>
         ${s.reason ? `<p class="muted">Reason: ${esc(s.reason)}</p>` : ""}
