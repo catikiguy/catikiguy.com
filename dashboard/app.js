@@ -134,14 +134,26 @@ const roleOpts = (sel, empty = "— none —", safeOnly = true) => `<option valu
   state.data.roles.filter((r) => !safeOnly || !r.staff).map((r) => `<option value="${esc(r.id)}" ${r.id === sel ? "selected" : ""}>@${esc(r.name)}</option>`).join("");
 const roleName = (id) => state.data.roles.find((r) => r.id === id)?.name ?? id;
 
+// Functies die de eigenaar per server uit kan zetten (admin-dashboard)
+const FEATURE_LABELS = {
+  giveaways: "🎉 Giveaways", tickets: "🎫 Tickets", moderation: "🔨 Ban, mute & lock", sponsors: "💰 Sponsors",
+  spawners: "🏷️ Spawner prices", rolebuttons: "🔘 Role buttons", welcome: "👋 Welcome", softban: "🧹 Soft ban",
+  levels: "🆙 Levels", autorole: "🎭 Auto roles", applications: "📝 Applications", staff: "📈 Promote & demote",
+};
+const off = (f) => (state.data?.disabled ?? []).includes(f);
+const TAB_FEATURE = { applications: "applications", submissions: "applications", giveaways: "giveaways", tickets: "tickets", spawners: "spawners", sponsors: "sponsors" };
+
 function renderGuild() {
   const g = state.data.guild ?? { name: "Server" };
+  const tabs = [["applications", "📝 Applications"], ["submissions", "📨 Answers"], ["giveaways", "🎉 Giveaways"], ["tickets", "🎫 Tickets"],
+    ["spawners", "🏷️ Spawners"], ["sponsors", "💰 Sponsors"], ["moderation", "🛡️ Moderation"], ["settings", "⚙️ Settings"]]
+    .filter(([k]) => !(TAB_FEATURE[k] && off(TAB_FEATURE[k])) && !(k === "settings" && off("welcome") && off("levels") && off("autorole")));
+  if (!tabs.some(([k]) => k === state.tab)) { state.tab = tabs[0][0]; state.editing = null; }
   app.innerHTML = `
     <div class="row" style="margin-top:24px"><a class="btn small" href="#">←</a>
       <div class="av">${guildIcon({ ...g, guild_id: state.guild })}</div><h2 style="margin:0">${esc(g.name)}</h2></div>
     <div class="tabs">
-      ${[["applications", "📝 Applications"], ["submissions", "📨 Answers"], ["giveaways", "🎉 Giveaways"], ["tickets", "🎫 Tickets"],
-        ["spawners", "🏷️ Spawners"], ["sponsors", "💰 Sponsors"], ["moderation", "🛡️ Moderation"], ["settings", "⚙️ Settings"]].map(([k, l]) =>
+      ${tabs.map(([k, l]) =>
         `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tab"></div>`;
@@ -296,13 +308,13 @@ function renderModeration() {
   const s = state.data.settings;
   const mr = structuredClone(state.data.modRoles);
   $("#tab").innerHTML = `
-    <div class="card">
+    <div class="card" ${off("softban") ? "hidden" : ""}>
       <h3>🧹 Soft ban channel</h3>
       <p class="muted">Anyone who posts here is banned and unbanned at once; their messages of the last 7 days are deleted. Admins, mods and staff are skipped.</p>
       <label class="f">Trap channel</label><select id="sbc">${chOpts(s.softban_channel_id, "— off —")}</select>
       <label class="f">Log channel (empty = ticket log)</label><select id="sbl">${chOpts(s.softban_log_channel_id, "— ticket log —")}</select>
     </div>
-    <div class="card" style="margin-top:14px">
+    <div class="card" style="${off("softban") ? "" : "margin-top:14px"}">
       <h3>Mod roles</h3>
       <p class="muted">Roles that may use a command without the Discord permission. Admins and Manage Server can always.</p>
       <div id="mrs"></div>
@@ -460,13 +472,13 @@ function renderSettings() {
   const rewards = structuredClone(state.data.rewards);
   const autoRoles = structuredClone(state.data.autoRoles);
   $("#tab").innerHTML = `
-    <div class="card">
+    <div class="card" ${off("welcome") ? "hidden" : ""}>
       <h3>👋 Welcome</h3>
       <label class="f">Welcome channel</label><select id="wch">${chOpts(s.welcome_channel_id, "— off —")}</select>
       <label class="f">Message · use {user}, {username}, {server}, {count}</label>
       <textarea id="wtx" maxlength="1500" placeholder="Welcome {user} to **{server}**! You are member **#{count}**. 🎉">${esc(s.welcome_text)}</textarea>
     </div>
-    <div class="card" style="margin-top:14px">
+    <div class="card" style="margin-top:14px" ${off("levels") ? "hidden" : ""}>
       <h3>🆙 Levels</h3>
       <label class="check"><input type="checkbox" id="lon" ${s.levels_enabled !== false ? "checked" : ""}> Levels on</label>
       <label class="f">Level-up channel</label><select id="lch">${chOpts(s.level_channel_id, "— same channel as the message —")}</select>
@@ -476,7 +488,7 @@ function renderSettings() {
       <div class="row"><select id="rwr" style="width:auto">${roleOpts("", "— role —")}</select>
         <input type="number" id="rwl" min="1" max="1000" placeholder="level" style="width:100px"><button class="btn small" id="rwa">+ Add</button></div>
     </div>
-    <div class="card" style="margin-top:14px">
+    <div class="card" style="margin-top:14px" ${off("autorole") ? "hidden" : ""}>
       <h3>🎭 Auto roles</h3>
       <div id="ar"></div>
       <div class="row"><select id="arr" style="width:auto">${roleOpts("", "— role —")}</select>
@@ -537,11 +549,13 @@ async function renderAdmin() {
         <div class="card"><h3>${a.users.length}</h3><p>people logged in to the website</p></div>
       </div>
       <h3>Servers</h3>
-      <div class="card" style="overflow:auto"><table><tr><th></th><th>Name</th><th>Members</th><th>Added</th><th>Status</th></tr>
+      <div class="card" style="overflow:auto"><table><tr><th></th><th>Name</th><th>Members</th><th>Added</th><th>Status</th><th>Features</th></tr>
         ${a.guilds.map((g) => `<tr><td><div class="av" style="width:28px;height:28px">${guildIcon(g)}</div></td>
           <td><a href="${esc(DASH_URL)}#g/${esc(g.guild_id)}">${esc(g.name)}</a><div class="muted" style="font-size:12px">${esc(g.guild_id)}</div></td>
           <td>${esc(g.member_count ?? "—")}</td><td>${fmtDate(g.joined_at)}</td>
-          <td>${g.left_at ? `<span class="pill bad">left ${fmtDate(g.left_at)}</span>` : `<span class="pill ok">in server</span>`}</td></tr>`).join("")}
+          <td>${g.left_at ? `<span class="pill bad">left ${fmtDate(g.left_at)}</span>` : `<span class="pill ok">in server</span>`}</td>
+          <td>${g.left_at ? "—" : `<button class="btn small" data-feat="${esc(g.guild_id)}">${(a.disabled[g.guild_id]?.off ?? []).length ? `${a.disabled[g.guild_id].off.length} off` : "All on"}</button>`}</td></tr>
+          <tr hidden data-featrow="${esc(g.guild_id)}"><td colspan="6"></td></tr>`).join("")}
       </table></div>
       <div class="row" style="margin-top:22px"><h3 style="margin:0">Website logins</h3><span class="spacer"></span>
         <input type="search" id="usearch" placeholder="Search name or ID…" style="width:240px"></div>
@@ -561,6 +575,29 @@ async function renderAdmin() {
       });
       $("#ucount").textContent = q ? `${shown} of ${a.users.length} people` : `${a.users.length} people`;
     };
+    // Functies per server aan/uit
+    $("#adm").querySelectorAll("[data-feat]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.feat;
+      const row = $(`[data-featrow="${id}"]`);
+      if (!row.hidden) { row.hidden = true; return; }
+      const offNow = new Set(a.disabled[id]?.off ?? []);
+      row.hidden = false;
+      row.firstElementChild.innerHTML = `<p class="muted" style="margin:0 0 8px">Turned-off features lose their commands in that server and are hidden on its dashboard.</p>
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px">${a.features.map((f) =>
+          `<label class="check"><input type="checkbox" value="${esc(f)}" ${offNow.has(f) ? "" : "checked"}> ${esc(FEATURE_LABELS[f] ?? f)}</label>`).join("")}</div>
+        <button class="btn primary small" style="margin-top:10px">Save</button>`;
+      $("button", row).onclick = async (ev) => {
+        ev.target.disabled = true;
+        const disabled = [...row.querySelectorAll("input[type=checkbox]")].filter((c) => !c.checked).map((c) => c.value);
+        try {
+          await call("setFeatures", { guild: id, disabled });
+          a.disabled[id] = { off: disabled, synced: false };
+          b.textContent = disabled.length ? `${disabled.length} off` : "All on";
+          row.hidden = true;
+          toast("Saved ✅ Commands update within a minute.");
+        } catch (e) { toast(e.message); ev.target.disabled = false; }
+      };
+    });
     $("#usearch").oninput = filter;
     filter();
   } catch (e) { $("#adm").innerHTML = `<p>${esc(e.message)}</p>`; }
