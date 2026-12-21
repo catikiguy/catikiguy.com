@@ -138,7 +138,7 @@ const roleName = (id) => state.data.roles.find((r) => r.id === id)?.name ?? id;
 const FEATURE_LABELS = {
   giveaways: "🎉 Giveaways", tickets: "🎫 Tickets", moderation: "🔨 Ban, mute & lock", sponsors: "💰 Sponsors",
   spawners: "🏷️ Spawner prices", rolebuttons: "🔘 Role buttons", welcome: "👋 Welcome", softban: "🧹 Soft ban",
-  levels: "🆙 Levels", autorole: "🎭 Auto roles", applications: "📝 Applications", staff: "📈 Promote & demote",
+  levels: "🆙 Levels", autorole: "🎭 Auto roles", applications: "📝 Applications", staff: "📈 Promote & demote", boosters: "🚀 Booster perks",
 };
 const off = (f) => (state.data?.disabled ?? []).includes(f);
 const TAB_FEATURE = { applications: "applications", submissions: "applications", giveaways: "giveaways", tickets: "tickets", spawners: "spawners", sponsors: "sponsors" };
