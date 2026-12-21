@@ -358,7 +358,7 @@ function renderApps() {
       <div class="item" data-id="${a.id}">
         <div style="flex:1"><b>${esc(a.name)}</b> <span class="pill ${a.enabled ? "ok" : "bad"}">${a.enabled ? "open" : "closed"}</span>
           <div class="muted">${a.questions.length} question(s) · review in ${a.review_channel_id ? "#" + esc(state.data.channels.find((c) => c.id === a.review_channel_id)?.name ?? "?") : "—"}
-          ${a.accept_role_id ? " · gives @" + esc(roleName(a.accept_role_id)) : ""}</div></div>
+          ${appRoles(a).length ? " · gives " + appRoles(a).map((r) => "@" + esc(roleName(r))).join(", ") : ""}</div></div>
         <span class="muted">Edit →</span>
       </div>`).join("") : `<div class="card"><p>No applications yet.</p></div>`}</div>`;
   $("#new").onclick = () => { state.editing = { name: "", enabled: true, cooldown_hours: 24, questions: [{ question: "What is your IGN?", required: true }] }; renderGuild(); };
@@ -369,8 +369,11 @@ function renderApps() {
   });
 }
 
+const appRoles = (a) => (a.accept_role_ids?.length ? a.accept_role_ids : a.accept_role_id ? [a.accept_role_id] : []);
+
 function renderEditor() {
   const a = state.editing;
+  a.accept_role_ids = [...appRoles(a)];
   $("#tab").innerHTML = `
     <div class="card">
       <div class="row"><h3 style="margin:0">${a.id ? "Edit" : "New"} application</h3><span class="spacer"></span>
@@ -379,9 +382,10 @@ function renderEditor() {
       <label class="f">Description (shown on the panel)</label><input type="text" id="desc" maxlength="300" value="${esc(a.description)}">
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
         <div><label class="f">Review channel (staff see answers here)</label><select id="review">${chOpts(a.review_channel_id, "— choose —")}</select></div>
-        <div><label class="f">Role when accepted</label><select id="role">${roleOpts(a.accept_role_id)}</select></div>
         <div><label class="f">Wait after deny (hours)</label><input type="number" id="cool" min="0" max="8760" value="${esc(a.cooldown_hours ?? 24)}"></div>
       </div>
+      <label class="f">Roles when accepted</label><div id="aroles"></div>
+      <div class="row"><select id="role" style="width:auto">${roleOpts("", "— role —", false)}</select><button class="btn small" id="addrole">+ Add role</button></div>
       <label class="check"><input type="checkbox" id="enabled" ${a.enabled !== false ? "checked" : ""}> Open (people can apply)</label>
       <label class="f">DM when accepted (empty = default)</label><input type="text" id="acc" maxlength="1000" value="${esc(a.accept_message)}">
       <label class="f">DM when denied (empty = default)</label><input type="text" id="den" maxlength="1000" value="${esc(a.deny_message)}">
@@ -414,6 +418,19 @@ function renderEditor() {
     });
   };
   drawQs();
+  const drawRoles = () => {
+    $("#aroles").innerHTML = a.accept_role_ids.length ? a.accept_role_ids.map((r, n) =>
+      `<span class="pill">@${esc(roleName(r))} <a href="#" data-rr="${n}">✕</a></span>`).join(" ") : `<p class="muted" style="margin:4px 0">No roles.</p>`;
+    $("#aroles").querySelectorAll("[data-rr]").forEach((x) => x.onclick = (e) => { e.preventDefault(); a.accept_role_ids.splice(Number(x.dataset.rr), 1); drawRoles(); });
+  };
+  drawRoles();
+  $("#addrole").onclick = () => {
+    const r = $("#role").value;
+    if (!r) return toast("Choose a role.");
+    if (a.accept_role_ids.length >= 10) return toast("Max 10 roles.");
+    if (!a.accept_role_ids.includes(r)) a.accept_role_ids.push(r);
+    drawRoles();
+  };
   $("#addq").onclick = () => {
     if (a.questions.length >= 25) return toast("Max 25 questions.");
     a.questions.push({ question: "", required: true, long_answer: false }); drawQs();
@@ -423,7 +440,7 @@ function renderEditor() {
   $("#save").onclick = async (ev) => {
     Object.assign(a, {
       name: $("#name").value.trim(), description: $("#desc").value, review_channel_id: $("#review").value || null,
-      accept_role_id: $("#role").value || null, cooldown_hours: Number($("#cool").value || 0),
+      accept_role_id: null, cooldown_hours: Number($("#cool").value || 0),
       enabled: $("#enabled").checked, accept_message: $("#acc").value, deny_message: $("#den").value,
     });
     if (!a.name) return toast("Give it a name.");
