@@ -535,9 +535,6 @@ async function renderAdmin() {
       <div class="grid" style="margin:18px 0">
         <div class="card"><h3>${inBot.length}</h3><p>servers with the bot</p></div>
         <div class="card"><h3>${a.users.length}</h3><p>people logged in to the website</p></div>
-        <div class="card"><h3>${a.counts.giveaways}</h3><p>giveaways</p></div>
-        <div class="card"><h3>${a.counts.submissions}</h3><p>applications sent</p></div>
-        <div class="card"><h3>${a.counts.levelUsers}</h3><p>members with XP</p></div>
       </div>
       <h3>Servers</h3>
       <div class="card" style="overflow:auto"><table><tr><th></th><th>Name</th><th>Members</th><th>Added</th><th>Status</th></tr>
